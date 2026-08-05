@@ -1,0 +1,1684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Connect 4 — Adversarial Search Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,800;1,9..144,400&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-0: #0a0e14;
+    --bg-1: #11161f;
+    --bg-2: #161d2a;
+    --line: #232b3b;
+    --line-2: #2c3548;
+    --ink: #e8eaef;
+    --ink-dim: #9aa3b2;
+    --ink-faint: #5b6473;
+    --ai: #f4c75e;
+    --ai-glow: rgba(244, 199, 94, 0.25);
+    --human: #e85d5d;
+    --human-glow: rgba(232, 93, 93, 0.25);
+    --accent: #6aa9ff;
+    --accent-2: #b88aff;
+    --good: #5dd4a4;
+    --warn: #f0a868;
+    --bad:  #e85d5d;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg-0);
+    color: var(--ink);
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    overflow-x: hidden;
+  }
+
+  /* Atmospheric background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 80% 60% at 20% 0%, rgba(106, 169, 255, 0.08) 0%, transparent 50%),
+      radial-gradient(ellipse 70% 50% at 90% 100%, rgba(184, 138, 255, 0.06) 0%, transparent 50%),
+      radial-gradient(ellipse 60% 40% at 50% 50%, rgba(244, 199, 94, 0.03) 0%, transparent 60%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ----- Layout ----- */
+  .app {
+    position: relative;
+    z-index: 1;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 32px 28px 40px;
+  }
+
+  header.brand {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 28px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand-mark {
+    font-family: 'Fraunces', serif;
+    font-weight: 800;
+    font-size: 32px;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .brand-mark em {
+    font-style: italic;
+    font-weight: 400;
+    color: var(--accent);
+  }
+  .brand-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .brand-spacer { flex: 1; }
+  .brand-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-dim);
+    letter-spacing: 0.04em;
+  }
+
+  /* ----- Main grid ----- */
+  .layout {
+    display: grid;
+    grid-template-columns: 320px 1fr 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+
+  @media (max-width: 1200px) {
+    .layout { grid-template-columns: 1fr 1fr; }
+    .panel-controls { grid-column: 1 / -1; }
+  }
+  @media (max-width: 800px) {
+    .layout { grid-template-columns: 1fr; }
+    .panel-controls, .panel-board, .panel-tree { grid-column: 1; }
+  }
+
+  .panel {
+    background: linear-gradient(180deg, var(--bg-1) 0%, var(--bg-2) 100%);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    backdrop-filter: blur(20px);
+  }
+  .panel-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+  }
+  .panel-head .dot {
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 8px var(--accent);
+    margin-right: 8px;
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .panel-body { padding: 18px; }
+
+  /* ----- Controls ----- */
+  .field { margin-bottom: 18px; }
+  .field-label {
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .algo-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .algo-opt {
+    cursor: pointer;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(0,0,0,0.2);
+    font-size: 13px;
+    color: var(--ink-dim);
+    transition: all 0.15s ease;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .algo-opt:hover { border-color: var(--line-2); color: var(--ink); }
+  .algo-opt.active {
+    background: rgba(106, 169, 255, 0.08);
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+  .algo-opt .tag {
+    margin-left: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+  }
+  .algo-opt.active .tag { color: var(--accent); }
+
+  /* Depth slider */
+  .depth-row { display: flex; align-items: center; gap: 12px; }
+  .depth-value {
+    font-family: 'Fraunces', serif;
+    font-size: 28px;
+    font-weight: 600;
+    color: var(--ai);
+    min-width: 30px;
+    text-align: center;
+  }
+  input[type="range"] {
+    flex: 1;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    background: var(--line);
+    border-radius: 4px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px; height: 16px;
+    background: var(--ai);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 0 3px rgba(244,199,94,0.15);
+    transition: transform 0.1s ease;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px;
+    background: var(--ai);
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .depth-hint {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    margin-top: 6px;
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(106,169,255,0.12), rgba(106,169,255,0.04));
+    color: var(--ink);
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .btn:hover {
+    background: linear-gradient(180deg, rgba(106,169,255,0.2), rgba(106,169,255,0.08));
+    border-color: var(--accent);
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn.secondary {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--ink-dim);
+  }
+  .btn.secondary:hover { color: var(--ink); border-color: var(--line-2); }
+
+  /* Stats card */
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .stat {
+    padding: 12px 14px;
+    background: var(--bg-1);
+  }
+  .stat-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .stat-value {
+    font-family: 'Fraunces', serif;
+    font-size: 22px;
+    font-weight: 600;
+  }
+  .stat.you .stat-value { color: var(--human); }
+  .stat.ai  .stat-value { color: var(--ai); }
+
+  /* ----- Board ----- */
+  .panel-board .panel-body {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+  .status-bar {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(0,0,0,0.25);
+    font-size: 13px;
+  }
+  .turn-indicator {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .turn-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    transition: all 0.3s ease;
+  }
+  .turn-dot.human { background: var(--human); box-shadow: 0 0 12px var(--human-glow); }
+  .turn-dot.ai    { background: var(--ai);    box-shadow: 0 0 12px var(--ai-glow); }
+
+  .board-wrap {
+    position: relative;
+    background: linear-gradient(135deg, #1a3a8a 0%, #2952c8 100%);
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow:
+      inset 0 2px 0 rgba(255,255,255,0.1),
+      inset 0 -2px 0 rgba(0,0,0,0.2),
+      0 12px 32px rgba(0,0,0,0.4),
+      0 0 0 1px rgba(255,255,255,0.05);
+  }
+  .board-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 60px);
+    grid-template-rows: repeat(6, 60px);
+    gap: 6px;
+  }
+  .cell {
+    width: 60px; height: 60px;
+    background: radial-gradient(circle at 30% 30%, #0a0f1a, #050810);
+    border-radius: 50%;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.6);
+    position: relative;
+    cursor: pointer;
+    transition: transform 0.1s ease;
+  }
+  .cell.disc-h::after, .cell.disc-a::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    animation: drop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .cell.disc-h::after {
+    background: radial-gradient(circle at 30% 30%, #ff8484, var(--human) 60%, #a83838);
+    box-shadow: 0 0 16px var(--human-glow), inset -2px -2px 6px rgba(0,0,0,0.4);
+  }
+  .cell.disc-a::after {
+    background: radial-gradient(circle at 30% 30%, #ffe89a, var(--ai) 60%, #b88a2a);
+    box-shadow: 0 0 16px var(--ai-glow), inset -2px -2px 6px rgba(0,0,0,0.4);
+  }
+  @keyframes drop {
+    0% { transform: translateY(-300px); }
+    70% { transform: translateY(8px); }
+    85% { transform: translateY(-4px); }
+    100% { transform: translateY(0); }
+  }
+  .col-overlay {
+    position: absolute;
+    top: 14px;
+    bottom: 14px;
+    width: 60px;
+    transition: background 0.1s ease;
+    pointer-events: none;
+  }
+  .board-wrap.hoverable .col-overlay.hot {
+    background: rgba(255,255,255,0.06);
+    border-radius: 4px;
+  }
+
+  .col-buttons {
+    display: grid;
+    grid-template-columns: repeat(7, 60px);
+    gap: 6px;
+    margin-top: -8px;
+  }
+  .col-btn {
+    height: 26px;
+    border: 1px solid var(--line);
+    background: rgba(0,0,0,0.3);
+    border-radius: 6px;
+    color: var(--ink-faint);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .col-btn:hover:not(:disabled) {
+    background: rgba(232, 93, 93, 0.15);
+    color: var(--human);
+    border-color: var(--human);
+  }
+  .col-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .heuristic-strip {
+    width: 100%;
+    height: 6px;
+    background: var(--line);
+    border-radius: 3px;
+    overflow: hidden;
+    position: relative;
+  }
+  .heuristic-strip-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    background: linear-gradient(90deg, var(--ai), var(--ai));
+    transition: all 0.4s ease;
+  }
+  .heuristic-strip.neg .heuristic-strip-fill {
+    background: linear-gradient(90deg, var(--human), var(--human));
+  }
+  .heuristic-label {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    margin-top: -4px;
+  }
+
+  /* ----- Tree panel ----- */
+  .panel-tree { display: flex; flex-direction: column; height: 100%; }
+  .panel-tree .panel-body {
+    padding: 0;
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .tree-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .tree-stat {
+    padding: 10px 12px;
+    background: var(--bg-1);
+    text-align: center;
+  }
+  .tree-stat-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .tree-stat-val {
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    font-size: 16px;
+    color: var(--ink);
+  }
+  /* Visual tree canvas */
+  .tree-canvas-wrap {
+    flex: 1;
+    overflow: auto;
+    background: var(--bg-0);
+    min-height: 420px;
+    max-height: 740px;
+    position: relative;
+  }
+  .tree-canvas-wrap::-webkit-scrollbar { width: 8px; height: 8px; }
+  .tree-canvas-wrap::-webkit-scrollbar-track { background: var(--bg-1); }
+  .tree-canvas-wrap::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+  .tree-canvas-wrap svg text { font-family: "JetBrains Mono", monospace; }
+  .tree-empty {
+    padding: 28px 20px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    line-height: 1.7;
+  }
+  /* Turn log below tree */
+  .tree-log {
+    border-top: 1px solid var(--line);
+    padding: 10px 14px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10px;
+    color: var(--ink-dim);
+    line-height: 1.6;
+    max-height: 120px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .tree-log::-webkit-scrollbar { width: 6px; }
+  .tree-log::-webkit-scrollbar-track { background: var(--bg-1); }
+  .tree-log::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+  .log-header { color: var(--accent); font-weight: 600; }
+  .log-key    { color: var(--ink-faint); }
+  .log-pos    { color: var(--good); }
+  .log-neg    { color: var(--bad); }
+
+  /* Banner */
+  .banner {
+    margin-top: 18px;
+    padding: 16px 20px;
+    border-radius: 10px;
+    background: rgba(106,169,255,0.08);
+    border: 1px solid rgba(106,169,255,0.3);
+    font-size: 13px;
+    color: var(--ink);
+    display: none;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .banner.show { display: flex; animation: banner-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  @keyframes banner-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .banner.win  { background: rgba(244,199,94,0.12); border-color: rgba(244,199,94,0.5); }
+  .banner.lose { background: rgba(232,93,93,0.12); border-color: rgba(232,93,93,0.5); }
+  .banner.draw { background: rgba(154,163,178,0.1); border-color: rgba(154,163,178,0.3); }
+  .banner-text {
+    display: flex; flex-direction: column; gap: 4px; flex: 1;
+  }
+  .banner-title {
+    font-family: 'Fraunces', serif;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.1;
+  }
+  .banner.win .banner-title  { color: var(--ai); }
+  .banner.lose .banner-title { color: var(--human); }
+  .banner-detail {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-dim);
+    letter-spacing: 0.04em;
+  }
+  .banner-btn {
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: 1px solid var(--line-2);
+    background: linear-gradient(180deg, rgba(244,199,94,0.18), rgba(244,199,94,0.06));
+    color: var(--ink);
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .banner-btn:hover {
+    background: linear-gradient(180deg, rgba(244,199,94,0.28), rgba(244,199,94,0.1));
+    border-color: var(--ai);
+    transform: translateY(-1px);
+  }
+  .banner-btn:active { transform: translateY(0); }
+
+  /* Winning-disc highlight */
+  .cell.winning::after {
+    animation: drop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), winflash 1.4s ease-in-out 0.4s infinite;
+    box-shadow: 0 0 24px currentColor, inset -2px -2px 6px rgba(0,0,0,0.4);
+  }
+  .cell.disc-h.winning::after { color: var(--human); }
+  .cell.disc-a.winning::after { color: var(--ai); }
+  @keyframes winflash {
+    0%, 100% { filter: brightness(1) saturate(1); }
+    50%      { filter: brightness(1.4) saturate(1.5); }
+  }
+
+  footer {
+    margin-top: 32px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    letter-spacing: 0.06em;
+  }
+  footer a { color: var(--ink-dim); text-decoration: none; border-bottom: 1px dashed var(--line-2); }
+  footer a:hover { color: var(--accent); }
+
+  /* Spinner */
+  .thinking {
+    display: inline-block;
+    width: 12px; height: 12px;
+    border: 2px solid var(--ink-faint);
+    border-top-color: var(--ai);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="brand">
+    <div class="brand-mark">Connect <em>Four</em></div>
+    <div class="brand-tag">// Adversarial Search Demo</div>
+    <div class="brand-spacer"></div>
+    <div class="brand-meta">CCE · AI Course · Assignment 02</div>
+  </header>
+
+  <div class="layout">
+
+    <!-- Left: Controls -->
+    <div class="panel panel-controls">
+      <div class="panel-head"><span><span class="dot"></span>Configuration</span><span>03 params</span></div>
+      <div class="panel-body">
+
+        <div class="field">
+          <label class="field-label">Algorithm</label>
+          <div class="algo-options" id="algoOptions">
+            <div class="algo-opt" data-algo="minimax">
+              <span>Minimax</span><span class="tag">no pruning</span>
+            </div>
+            <div class="algo-opt active" data-algo="alphabeta">
+              <span>Alpha-Beta</span><span class="tag">pruning</span>
+            </div>
+            <div class="algo-opt" data-algo="expecti">
+              <span>Expectiminimax</span><span class="tag">stochastic</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">Search depth (K)</label>
+          <div class="depth-row">
+            <input type="range" id="depthSlider" min="1" max="6" value="4" step="1" />
+            <div class="depth-value" id="depthValue">4</div>
+          </div>
+          <div class="depth-hint" id="depthHint">moderate · ~ms response</div>
+        </div>
+
+        <div class="field">
+          <button class="btn" id="newGameBtn">↻ &nbsp; Start new game</button>
+        </div>
+
+        <div class="field">
+          <label class="field-label">Score · connect-fours</label>
+          <div class="stats">
+            <div class="stat you">
+              <div class="stat-label">You · Red</div>
+              <div class="stat-value" id="scoreHuman">0</div>
+            </div>
+            <div class="stat ai">
+              <div class="stat-label">AI · Yellow</div>
+              <div class="stat-value" id="scoreAI">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="field" style="margin-bottom:0">
+          <label class="field-label">Position evaluation</label>
+          <div class="heuristic-strip" id="heurStrip">
+            <div class="heuristic-strip-fill" id="heurFill" style="width:0"></div>
+          </div>
+          <div class="heuristic-label">
+            <span>← human</span><span id="heurValue">0</span><span>AI →</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center: Board -->
+    <div class="panel panel-board">
+      <div class="panel-head"><span><span class="dot"></span>Game Board</span><span id="moveCount">move 0</span></div>
+      <div class="panel-body">
+
+        <div class="status-bar">
+          <div class="turn-indicator">
+            <div class="turn-dot human" id="turnDot"></div>
+            <span id="statusText">Your turn — click a column</span>
+          </div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--ink-faint)">
+            <span id="algoLabel">alpha-beta</span> · K=<span id="kLabel">4</span>
+          </div>
+        </div>
+
+        <div class="col-buttons" id="colButtons"></div>
+
+        <div class="board-wrap" id="boardWrap">
+          <div class="board-grid" id="boardGrid"></div>
+        </div>
+
+        <div class="banner" id="banner">
+          <div class="banner-text">
+            <div class="banner-title" id="bannerTitle"></div>
+            <div class="banner-detail" id="bannerDetail"></div>
+          </div>
+          <button class="banner-btn" id="bannerBtn">Play again ↻</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Tree -->
+    <div class="panel panel-tree">
+      <div class="panel-head"><span><span class="dot"></span>Minimax Tree</span><span>console mirror</span></div>
+      <div class="panel-body">
+        <div class="tree-stats">
+          <div class="tree-stat">
+            <div class="tree-stat-label">Nodes</div>
+            <div class="tree-stat-val" id="statNodes">—</div>
+          </div>
+          <div class="tree-stat">
+            <div class="tree-stat-label">Time</div>
+            <div class="tree-stat-val" id="statTime">—</div>
+          </div>
+          <div class="tree-stat">
+            <div class="tree-stat-label">Choice</div>
+            <div class="tree-stat-val" id="statChoice">—</div>
+          </div>
+          <div class="tree-stat">
+            <div class="tree-stat-label">Value</div>
+            <div class="tree-stat-val" id="statValue">—</div>
+          </div>
+        </div>
+        <div class="tree-canvas-wrap" id="treeCanvasWrap">
+          <div class="tree-empty" id="treeEmpty">Make a move — the AI's search tree
+appears here as a visual diagram.
+
+Each node shows its kind, depth,
+action, and backed-up value.
+(PRUNED) = alpha-beta cut-off.
+(heuristic-leaf) = depth-K cutoff.
+
+Ready. Click a column to begin.</div>
+        </div>
+        <div class="tree-log" id="treeLog"><span class="log-header">// turn log</span>
+Waiting for first move...
+</div>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>
+    <span>Connect 4 AI Agent · Java port to JavaScript · same algorithms, same heuristic.</span>
+    <span>Source: Board · Heuristic · AIAgent · SearchNode</span>
+  </footer>
+</div>
+
+<script>
+/* ============================================================================
+ *  Connect 4 — Adversarial Search Demo
+ *  Direct port of the Java implementation (Board, Heuristic, AIAgent,
+ *  SearchNode) into one self-contained HTML page.
+ * ========================================================================== */
+
+// ---------- Constants ----------
+const ROWS = 6, COLS = 7;
+const EMPTY = 0, HUMAN = 1, AI = 2;
+
+// ============================================================================
+//  Board
+// ============================================================================
+class Board {
+  constructor(other) {
+    if (other) {
+      this.grid = other.grid.map(r => r.slice());
+      this.heights = other.heights.slice();
+    } else {
+      this.grid = Array.from({length: ROWS}, () => Array(COLS).fill(EMPTY));
+      this.heights = Array(COLS).fill(0);
+    }
+  }
+  isValidColumn(c) { return c >= 0 && c < COLS && this.heights[c] < ROWS; }
+  validColumns() {
+    const out = [];
+    for (let c = 0; c < COLS; c++) if (this.isValidColumn(c)) out.push(c);
+    return out;
+  }
+  isFull() { return this.heights.every(h => h >= ROWS); }
+  dropPiece(col, player) {
+    if (!this.isValidColumn(col)) return -1;
+    const row = ROWS - 1 - this.heights[col];
+    this.grid[row][col] = player;
+    this.heights[col]++;
+    return row;
+  }
+
+  // Returns the 4 cells of a winning line for `player`, or null if none.
+  // [{row, col}, ...] — used both to detect terminal states inside the
+  // search and to highlight the winning discs in the UI.
+  findWinningLine(player) {
+    const lineIfAll = (r, c, dr, dc) => {
+      const cells = [];
+      for (let k = 0; k < 4; k++) {
+        const rr = r + k * dr, cc = c + k * dc;
+        if (rr < 0 || rr >= ROWS || cc < 0 || cc >= COLS) return null;
+        if (this.grid[rr][cc] !== player) return null;
+        cells.push({row: rr, col: cc});
+      }
+      return cells;
+    };
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c <= COLS - 4; c++) { const w = lineIfAll(r, c, 0, 1); if (w) return w; }
+    for (let c = 0; c < COLS; c++)
+      for (let r = 0; r <= ROWS - 4; r++) { const w = lineIfAll(r, c, 1, 0); if (w) return w; }
+    for (let r = 0; r <= ROWS - 4; r++)
+      for (let c = 0; c <= COLS - 4; c++) { const w = lineIfAll(r, c, 1, 1); if (w) return w; }
+    for (let r = 3; r < ROWS; r++)
+      for (let c = 0; c <= COLS - 4; c++) { const w = lineIfAll(r, c, -1, 1); if (w) return w; }
+    return null;
+  }
+  hasWon(player) { return this.findWinningLine(player) !== null; }
+  isTerminal()   { return this.hasWon(AI) || this.hasWon(HUMAN) || this.isFull(); }
+
+  // Count distinct length-4 windows owned entirely by player
+  getScore(player) {
+    let n = 0;
+    const eq = (r, c, dr, dc) => {
+      for (let k = 0; k < 4; k++)
+        if (this.grid[r + k * dr][c + k * dc] !== player) return false;
+      return true;
+    };
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c <= COLS - 4; c++) if (eq(r, c, 0, 1)) n++;
+    for (let c = 0; c < COLS; c++)
+      for (let r = 0; r <= ROWS - 4; r++) if (eq(r, c, 1, 0)) n++;
+    for (let r = 0; r <= ROWS - 4; r++)
+      for (let c = 0; c <= COLS - 4; c++) if (eq(r, c, 1, 1)) n++;
+    for (let r = 3; r < ROWS; r++)
+      for (let c = 0; c <= COLS - 4; c++) if (eq(r, c, -1, 1)) n++;
+    return n;
+  }
+}
+
+// ============================================================================
+//  Heuristic — mirrors the Java implementation exactly
+// ============================================================================
+const POTENTIAL = [0, 1, 10, 50, 1000];
+const CONNECT_FOUR_BONUS = 5000;
+const CENTER_BONUS = 4;
+const OPEN_THREE_BONUS = 30;
+
+// Big sentinel value for a 4-in-a-row terminal. Larger than any possible
+// heuristic score so the agent always prefers a real win over "good
+// position". We adjust by depth so the agent prefers winning *sooner*
+// and losing *later*.
+const WIN_SCORE = 1_000_000;
+
+// Returns null if the state is non-terminal.
+// Otherwise returns the value to back up the recursion with.
+function terminalScore(board, depth) {
+  if (board.hasWon(AI))    return  WIN_SCORE - depth;   // win sooner = better
+  if (board.hasWon(HUMAN)) return -WIN_SCORE + depth;   // lose later = better
+  if (board.isFull())      return 0;                    // draw
+  return null;
+}
+
+function evaluate(board) {
+  let score = 0;
+
+  // Center column
+  const centerCol = (COLS / 2) | 0;
+  for (let r = 0; r < ROWS; r++) {
+    const v = board.grid[r][centerCol];
+    if (v === AI) score += CENTER_BONUS;
+    else if (v === HUMAN) score -= CENTER_BONUS;
+  }
+
+  const scoreWindow = (r, c, dr, dc) => {
+    let aiCount = 0, humanCount = 0, emptyCount = 0;
+    for (let k = 0; k < 4; k++) {
+      const v = board.grid[r + k * dr][c + k * dc];
+      if (v === AI) aiCount++;
+      else if (v === HUMAN) humanCount++;
+      else emptyCount++;
+    }
+    if (aiCount > 0 && humanCount > 0) return 0;
+    if (aiCount > 0) {
+      let s = POTENTIAL[aiCount];
+      if (aiCount === 4) s += CONNECT_FOUR_BONUS;
+      if (aiCount === 3 && emptyCount === 1) s += OPEN_THREE_BONUS;
+      return s;
+    } else if (humanCount > 0) {
+      let s = -POTENTIAL[humanCount];
+      if (humanCount === 4) s -= CONNECT_FOUR_BONUS;
+      if (humanCount === 3 && emptyCount === 1) s -= OPEN_THREE_BONUS;
+      return s;
+    }
+    return 0;
+  };
+
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c <= COLS - 4; c++) score += scoreWindow(r, c, 0, 1);
+  for (let c = 0; c < COLS; c++)
+    for (let r = 0; r <= ROWS - 4; r++) score += scoreWindow(r, c, 1, 0);
+  for (let r = 0; r <= ROWS - 4; r++)
+    for (let c = 0; c <= COLS - 4; c++) score += scoreWindow(r, c, 1, 1);
+  for (let r = 3; r < ROWS; r++)
+    for (let c = 0; c <= COLS - 4; c++) score += scoreWindow(r, c, -1, 1);
+
+  return score;
+}
+
+// ============================================================================
+//  Search node (for printing the tree)
+// ============================================================================
+class SNode {
+  constructor(kind, depth, label) {
+    this.kind = kind;        // 'MAX' | 'MIN' | 'CHANCE'
+    this.depth = depth;
+    this.label = label;
+    this.value = 0;
+    this.children = [];
+    this.heuristic = false;
+    this.pruned = false;
+  }
+  countDescendants() {
+    let n = this.children.length;
+    for (const c of this.children) n += c.countDescendants();
+    return n;
+  }
+}
+
+// Order columns center-out (huge factor for alpha-beta efficiency)
+function centerOut(cols) {
+  const mid = (COLS / 2) | 0;
+  return cols.slice().sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+}
+
+// ============================================================================
+//  AI Agent — Minimax / Alpha-Beta / Expectiminimax
+// ============================================================================
+class AIAgent {
+  constructor(algo, maxDepth) {
+    this.algo = algo;
+    this.maxDepth = maxDepth;
+    this.nodesExpanded = 0;
+    this.elapsedMs = 0;
+    this.lastTreeRoot = null;
+  }
+
+  chooseMove(rootBoard) {
+    this.nodesExpanded = 0;
+    const t0 = performance.now();
+
+    const root = new SNode('MAX', 0, 'root');
+    this.lastTreeRoot = root;
+
+    let bestCol = -1, bestVal = -Infinity;
+    const cols = centerOut(rootBoard.validColumns());
+    let alpha = -Infinity, beta = Infinity;
+
+    for (const col of cols) {
+      let v, child;
+      if (this.algo === 'expecti') {
+        child = new SNode('CHANCE', 1, `AI plays col=${col}`);
+        v = this.expectedValueOfAction(rootBoard, col, AI, 1, child);
+      } else if (this.algo === 'alphabeta') {
+        const next = new Board(rootBoard);
+        next.dropPiece(col, AI);
+        child = new SNode('MIN', 1, `AI → col=${col}`);
+        v = this.alphaBeta(next, 1, false, alpha, beta, child);
+      } else {
+        const next = new Board(rootBoard);
+        next.dropPiece(col, AI);
+        child = new SNode('MIN', 1, `AI → col=${col}`);
+        v = this.minimax(next, 1, false, child);
+      }
+      child.value = v;
+      root.children.push(child);
+      if (v > bestVal) { bestVal = v; bestCol = col; }
+      if (this.algo === 'alphabeta') alpha = Math.max(alpha, bestVal);
+    }
+    root.value = bestVal;
+    this.elapsedMs = performance.now() - t0;
+    return bestCol;
+  }
+
+  // --- Plain minimax ---
+  minimax(board, depth, maximizing, node) {
+    this.nodesExpanded++;
+    // Check for terminal (someone won, or board full)
+    const term = terminalScore(board, depth);
+    if (term !== null) {
+      node.value = term;
+      return term;
+    }
+    if (depth >= this.maxDepth) {
+      node.heuristic = true;
+      node.value = evaluate(board);
+      return node.value;
+    }
+    const player = maximizing ? AI : HUMAN;
+    const cols = board.validColumns();
+    if (maximizing) {
+      let best = -Infinity;
+      for (const col of cols) {
+        const next = new Board(board);
+        next.dropPiece(col, player);
+        const child = new SNode('MIN', depth + 1, `AI → col=${col}`);
+        const v = this.minimax(next, depth + 1, false, child);
+        child.value = v; node.children.push(child);
+        if (v > best) best = v;
+      }
+      node.value = best; return best;
+    } else {
+      let best = Infinity;
+      for (const col of cols) {
+        const next = new Board(board);
+        next.dropPiece(col, player);
+        const child = new SNode('MAX', depth + 1, `Human → col=${col}`);
+        const v = this.minimax(next, depth + 1, true, child);
+        child.value = v; node.children.push(child);
+        if (v < best) best = v;
+      }
+      node.value = best; return best;
+    }
+  }
+
+  // --- Alpha-beta ---
+  alphaBeta(board, depth, maximizing, alpha, beta, node) {
+    this.nodesExpanded++;
+    const term = terminalScore(board, depth);
+    if (term !== null) {
+      node.value = term;
+      return term;
+    }
+    if (depth >= this.maxDepth) {
+      node.heuristic = true;
+      node.value = evaluate(board);
+      return node.value;
+    }
+    const player = maximizing ? AI : HUMAN;
+    const cols = centerOut(board.validColumns());
+    if (maximizing) {
+      let best = -Infinity;
+      for (const col of cols) {
+        const next = new Board(board);
+        next.dropPiece(col, player);
+        const child = new SNode('MIN', depth + 1, `AI → col=${col}`);
+        const v = this.alphaBeta(next, depth + 1, false, alpha, beta, child);
+        child.value = v; node.children.push(child);
+        if (v > best) best = v;
+        alpha = Math.max(alpha, best);
+        if (alpha >= beta) { child.pruned = true; break; }
+      }
+      node.value = best; return best;
+    } else {
+      let best = Infinity;
+      for (const col of cols) {
+        const next = new Board(board);
+        next.dropPiece(col, player);
+        const child = new SNode('MAX', depth + 1, `Human → col=${col}`);
+        const v = this.alphaBeta(next, depth + 1, true, alpha, beta, child);
+        child.value = v; node.children.push(child);
+        if (v < best) best = v;
+        beta = Math.min(beta, best);
+        if (alpha >= beta) { child.pruned = true; break; }
+      }
+      node.value = best; return best;
+    }
+  }
+
+  // --- Expectiminimax ---
+  expectiminimax(board, depth, maximizing, node) {
+    this.nodesExpanded++;
+    if (depth >= this.maxDepth || board.isFull()) {
+      node.heuristic = depth >= this.maxDepth && !board.isFull();
+      node.value = evaluate(board);
+      return node.value;
+    }
+    const player = maximizing ? AI : HUMAN;
+    const cols = board.validColumns();
+    if (maximizing) {
+      let best = -Infinity;
+      for (const col of cols) {
+        const ch = new SNode('CHANCE', depth + 1, `AI plays col=${col}`);
+        const v = this.expectedValueOfAction(board, col, player, depth + 1, ch);
+        ch.value = v; node.children.push(ch);
+        if (v > best) best = v;
+      }
+      node.value = best; return best;
+    } else {
+      let best = Infinity;
+      for (const col of cols) {
+        const ch = new SNode('CHANCE', depth + 1, `Human plays col=${col}`);
+        const v = this.expectedValueOfAction(board, col, player, depth + 1, ch);
+        ch.value = v; node.children.push(ch);
+        if (v < best) best = v;
+      }
+      node.value = best; return best;
+    }
+  }
+
+  expectedValueOfAction(board, chosenCol, player, depth, chanceNode) {
+    if (!board.isValidColumn(chosenCol)) {
+      chanceNode.heuristic = true;
+      return evaluate(board);
+    }
+    const left = chosenCol - 1, right = chosenCol + 1;
+    const lOk = board.isValidColumn(left), rOk = board.isValidColumn(right);
+    let pChosen = 0.6, pL = lOk ? 0.2 : 0, pR = rOk ? 0.2 : 0;
+    pChosen += (0.2 - pL) + (0.2 - pR);
+    const nextMax = (player === HUMAN);
+    let exp = 0;
+    if (pL > 0) exp += pL * this.recurseAfterDrop(
+      board, left, player, depth, nextMax, `lands col=${left} (p=${pL.toFixed(2)})`, chanceNode);
+    if (pChosen > 0) exp += pChosen * this.recurseAfterDrop(
+      board, chosenCol, player, depth, nextMax, `lands col=${chosenCol} (p=${pChosen.toFixed(2)})`, chanceNode);
+    if (pR > 0) exp += pR * this.recurseAfterDrop(
+      board, right, player, depth, nextMax, `lands col=${right} (p=${pR.toFixed(2)})`, chanceNode);
+    return exp;
+  }
+  recurseAfterDrop(board, landCol, player, depth, nextMax, label, chanceNode) {
+    const next = new Board(board);
+    next.dropPiece(landCol, player);
+    const sub = new SNode(nextMax ? 'MAX' : 'MIN', depth, label);
+    chanceNode.children.push(sub);
+    const v = this.expectiminimax(next, depth, nextMax, sub);
+    sub.value = v;
+    return v;
+  }
+}
+
+// ============================================================================
+//  Pretty-printer for the tree (HTML-coloured)
+// ============================================================================
+function fmtVal(v) {
+  if (Number.isFinite(v) && Math.floor(v) === v) return String(v);
+  return v.toFixed(2);
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+}
+// ============================================================================
+//  Visual SVG tree renderer
+// ============================================================================
+const NODE_W  = 120;  // node box width
+const NODE_H  = 46;   // node box height
+const H_GAP   = 14;   // minimum horizontal gap between nodes
+const V_GAP   = 64;   // vertical gap between depth levels
+const DISPLAY_DEPTH = 3; // how many levels to expand visually
+
+// Colours matching the dark theme
+const COL = {
+  MAX:    { fill:'#1a2e4a', stroke:'#6aa9ff', text:'#6aa9ff' },
+  MIN:    { fill:'#3a1a1a', stroke:'#e85d5d', text:'#e85d5d' },
+  CHANCE: { fill:'#2d2014', stroke:'#f4c75e', text:'#f4c75e' },
+  LEAF:   { fill:'#122a1e', stroke:'#5dd4a4', text:'#5dd4a4' },
+  PRUNED: { fill:'#1e1a10', stroke:'#808080', text:'#808080' },
+  edge:   '#3a4558',
+  pruned_edge: '#404040',
+  bg:     '#0a0e14',
+};
+
+function drawTree(root) {
+  const wrap = document.getElementById('treeCanvasWrap');
+  const empty = document.getElementById('treeEmpty');
+  if (empty) empty.style.display = 'none';
+
+  // ── Step 1: assign each node a layout position ──────────────────────────
+  // Only expand to DISPLAY_DEPTH levels; beyond that show a summary node.
+  function buildLayout(node, depth) {
+    const n = {
+      node,
+      depth,
+      children: [],
+      x: 0, y: 0,
+      subtreeW: 0,
+    };
+    if (depth < DISPLAY_DEPTH && node.children.length > 0) {
+      for (const ch of node.children) {
+        n.children.push(buildLayout(ch, depth + 1));
+      }
+    }
+    return n;
+  }
+
+  // Compute subtree width bottom-up
+  function measure(n) {
+    if (n.children.length === 0) {
+      n.subtreeW = NODE_W;
+      return;
+    }
+    for (const ch of n.children) measure(ch);
+    const total = n.children.reduce((s, c) => s + c.subtreeW, 0)
+                + H_GAP * (n.children.length - 1);
+    n.subtreeW = Math.max(NODE_W, total);
+  }
+
+  // Assign x/y positions top-down
+  function place(n, left, depth) {
+    n.y = depth * (NODE_H + V_GAP) + 30;
+    if (n.children.length === 0) {
+      n.x = left + (n.subtreeW - NODE_W) / 2;
+      return;
+    }
+    let cx = left;
+    for (const ch of n.children) {
+      place(ch, cx, depth + 1);
+      cx += ch.subtreeW + H_GAP;
+    }
+    const firstX = n.children[0].x + NODE_W / 2;
+    const lastX  = n.children[n.children.length - 1].x + NODE_W / 2;
+    n.x = (firstX + lastX) / 2 - NODE_W / 2;
+  }
+
+  const layout = buildLayout(root, 0);
+  measure(layout);
+  place(layout, 20, 0);
+
+  // ── Step 2: compute canvas size ──────────────────────────────────────────
+  let maxX = 0, maxY = 0;
+  function bounds(n) {
+    maxX = Math.max(maxX, n.x + NODE_W + 20);
+    maxY = Math.max(maxY, n.y + NODE_H + 30);
+    for (const ch of n.children) bounds(ch);
+  }
+  bounds(layout);
+
+  // ── Step 3: build SVG ────────────────────────────────────────────────────
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('width',  maxX);
+  svg.setAttribute('height', maxY);
+  svg.style.display = 'block';
+
+  // Background
+  const bg = document.createElementNS(svgNS, 'rect');
+  bg.setAttribute('width', maxX); bg.setAttribute('height', maxY);
+  bg.setAttribute('fill', COL.bg);
+  svg.appendChild(bg);
+
+  // ── Step 4: draw edges first (under nodes) ───────────────────────────────
+  function drawEdges(n) {
+    const px = n.x + NODE_W / 2;
+    const py = n.y + NODE_H;
+    for (const ch of n.children) {
+      const cx = ch.x + NODE_W / 2;
+      const cy = ch.y;
+      const isPruned = ch.node.pruned;
+
+      // Curved edge
+      const mx = (px + cx) / 2;
+      const my = (py + cy) / 2;
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('d', `M${px},${py} C${px},${my} ${cx},${my} ${cx},${cy}`);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', isPruned ? COL.pruned_edge : COL.edge);
+      path.setAttribute('stroke-width', isPruned ? '1' : '1.5');
+      path.setAttribute('stroke-dasharray', isPruned ? '4 3' : 'none');
+      svg.appendChild(path);
+
+      // Edge label: probability or column number
+      let edgeLabel = '';
+      if (ch.node.label && ch.node.label.includes('p=')) {
+        const m = ch.node.label.match(/p=([\d.]+)/);
+        if (m) edgeLabel = 'p=' + m[1];
+      } else if (ch.node.label) {
+        const m = ch.node.label.match(/col[=→]?(\d)/);
+        if (m) edgeLabel = 'c' + m[1];
+      }
+      if (edgeLabel) {
+        const lt = document.createElementNS(svgNS, 'text');
+        lt.setAttribute('x', mx);
+        lt.setAttribute('y', my - 4);
+        lt.setAttribute('text-anchor', 'middle');
+        lt.setAttribute('font-size', '9');
+        lt.setAttribute('fill', isPruned ? '#555' : '#5b6473');
+        lt.textContent = edgeLabel;
+        svg.appendChild(lt);
+      }
+      drawEdges(ch);
+    }
+  }
+  drawEdges(layout);
+
+  // ── Step 5: draw nodes ───────────────────────────────────────────────────
+  function nodeColors(n) {
+    if (n.node.pruned)    return COL.PRUNED;
+    if (n.children.length === 0 && n.node.children.length > 0)
+      return { fill:'#121820', stroke:'#5b6473', text:'#5b6473' }; // collapsed summary
+    if (n.node.heuristic) return COL.LEAF;
+    return COL[n.node.kind] || COL.MAX;
+  }
+
+  function shortLabel(node) {
+    // Shorten the label to fit inside the node box
+    const l = node.label || '';
+    if (l === 'root') return 'root';
+    // "AI → col=3"  -> "col=3"
+    // "Human → col=3" -> "col=3"
+    // "AI plays col=3" -> "plays c3"
+    // "lands col=3 (p=0.60)" -> "c3 p=.60"
+    let s = l.replace('AI → ', '').replace('Human → ', '').replace('AI plays ', 'plays ').replace('Human plays ', 'plays ');
+    s = s.replace('col=', 'c').replace('lands ', '');
+    s = s.replace(/\(p=([\d.]+)\)/, 'p=$1');
+    if (s.length > 16) s = s.substring(0, 15) + '…';
+    return s;
+  }
+
+  function drawNodes(n) {
+    const c = nodeColors(n);
+    const rx = n.x, ry = n.y;
+    const isCollapsed = n.children.length === 0 && n.node.children.length > 0;
+
+    // Box
+    const rect = document.createElementNS(svgNS, 'rect');
+    rect.setAttribute('x', rx); rect.setAttribute('y', ry);
+    rect.setAttribute('width', NODE_W); rect.setAttribute('height', NODE_H);
+    rect.setAttribute('rx', '6');
+    rect.setAttribute('fill', c.fill);
+    rect.setAttribute('stroke', c.stroke);
+    rect.setAttribute('stroke-width', '1');
+    svg.appendChild(rect);
+
+    // Kind badge (top strip)
+    const badge = document.createElementNS(svgNS, 'rect');
+    badge.setAttribute('x', rx); badge.setAttribute('y', ry);
+    badge.setAttribute('width', NODE_W); badge.setAttribute('height', '14');
+    badge.setAttribute('rx', '6');
+    badge.setAttribute('fill', c.stroke);
+    badge.setAttribute('opacity', '0.18');
+    svg.appendChild(badge);
+
+    // Kind text
+    const kindTxt = document.createElementNS(svgNS, 'text');
+    kindTxt.setAttribute('x', rx + NODE_W / 2);
+    kindTxt.setAttribute('y', ry + 10);
+    kindTxt.setAttribute('text-anchor', 'middle');
+    kindTxt.setAttribute('font-size', '9');
+    kindTxt.setAttribute('font-weight', '600');
+    kindTxt.setAttribute('letter-spacing', '0.08em');
+    kindTxt.setAttribute('fill', c.stroke);
+    const kindStr = isCollapsed
+      ? (n.node.children.length + ' hidden')
+      : (n.node.pruned ? 'PRUNED' : n.node.kind + '  d=' + n.node.depth);
+    kindTxt.textContent = kindStr;
+    svg.appendChild(kindTxt);
+
+    // Action label (middle)
+    const actTxt = document.createElementNS(svgNS, 'text');
+    actTxt.setAttribute('x', rx + NODE_W / 2);
+    actTxt.setAttribute('y', ry + 27);
+    actTxt.setAttribute('text-anchor', 'middle');
+    actTxt.setAttribute('font-size', '9.5');
+    actTxt.setAttribute('fill', c.text);
+    actTxt.textContent = shortLabel(n.node);
+    svg.appendChild(actTxt);
+
+    // Value (bottom)
+    const v = n.node.value;
+    const vs = (Number.isFinite(v) && Math.floor(v) === v) ? String(v) : v.toFixed(2);
+    const valColor = v > 0 ? '#5dd4a4' : v < 0 ? '#e85d5d' : '#9aa3b2';
+    const valTxt = document.createElementNS(svgNS, 'text');
+    valTxt.setAttribute('x', rx + NODE_W / 2);
+    valTxt.setAttribute('y', ry + 40);
+    valTxt.setAttribute('text-anchor', 'middle');
+    valTxt.setAttribute('font-size', '10');
+    valTxt.setAttribute('font-weight', '600');
+    valTxt.setAttribute('fill', valColor);
+    valTxt.textContent = 'v=' + vs;
+    svg.appendChild(valTxt);
+
+    // Heuristic marker
+    if (n.node.heuristic) {
+      const hmark = document.createElementNS(svgNS, 'circle');
+      hmark.setAttribute('cx', rx + NODE_W - 6); hmark.setAttribute('cy', ry + 6);
+      hmark.setAttribute('r', '4'); hmark.setAttribute('fill', '#5dd4a4');
+      svg.appendChild(hmark);
+    }
+
+    for (const ch of n.children) drawNodes(ch);
+  }
+  drawNodes(layout);
+
+  // ── Step 6: legend ───────────────────────────────────────────────────────
+  const legendY = maxY - 22;
+  const items = [
+    { col: COL.MAX,    label: 'MAX (AI)' },
+    { col: COL.MIN,    label: 'MIN (Human)' },
+    { col: COL.CHANCE, label: 'CHANCE' },
+    { col: COL.LEAF,   label: 'Heuristic leaf ●' },
+    { col: COL.PRUNED, label: 'Pruned' },
+  ];
+  let lx = 12;
+  for (const it of items) {
+    const r = document.createElementNS(svgNS, 'rect');
+    r.setAttribute('x', lx); r.setAttribute('y', legendY);
+    r.setAttribute('width', 8); r.setAttribute('height', 8);
+    r.setAttribute('rx', '2'); r.setAttribute('fill', it.col.stroke);
+    svg.appendChild(r);
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', lx + 11); t.setAttribute('y', legendY + 7);
+    t.setAttribute('font-size', '9'); t.setAttribute('fill', '#5b6473');
+    t.textContent = it.label;
+    svg.appendChild(t);
+    lx += it.label.length * 6.2 + 20;
+  }
+
+  // ── Insert into DOM ──────────────────────────────────────────────────────
+  // Remove previous svg if any
+  const old = wrap.querySelector('svg');
+  if (old) wrap.removeChild(old);
+  wrap.appendChild(svg);
+  // Scroll to top so root is visible
+  wrap.scrollTop = 0;
+  wrap.scrollLeft = 0;
+}
+
+// ============================================================================
+//  UI Glue
+// ============================================================================
+let board = new Board();
+let algoChoice = 'alphabeta';
+let depthK = 4;
+let humanTurn = true;
+let gameOver = false;
+let moveCount = 0;
+
+const $ = id => document.getElementById(id);
+
+// Build empty board cells
+function buildBoard() {
+  const grid = $('boardGrid');
+  grid.innerHTML = '';
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+      grid.appendChild(cell);
+    }
+  }
+}
+function buildColButtons() {
+  const cb = $('colButtons');
+  cb.innerHTML = '';
+  for (let c = 0; c < COLS; c++) {
+    const b = document.createElement('button');
+    b.className = 'col-btn';
+    b.textContent = '↓';
+    b.dataset.col = c;
+    b.addEventListener('click', () => playHumanCol(c));
+    cb.appendChild(b);
+  }
+}
+
+function repaintBoard(highlightCol = -1, highlightRow = -1, droppedClass = null) {
+  const cells = $('boardGrid').children;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = cells[r * COLS + c];
+      cell.classList.remove('disc-h', 'disc-a');
+      const v = board.grid[r][c];
+      if (v === HUMAN) cell.classList.add('disc-h');
+      else if (v === AI) cell.classList.add('disc-a');
+    }
+  }
+}
+
+function updateScores() {
+  const h = board.getScore(HUMAN);
+  const a = board.getScore(AI);
+  $('scoreHuman').textContent = h;
+  $('scoreAI').textContent = a;
+
+  const ev = evaluate(board);
+  const clamped = Math.max(-300, Math.min(300, ev));
+  const pct = Math.abs(clamped) / 300 * 50; // up to 50% from center
+  const fill = $('heurFill');
+  const strip = $('heurStrip');
+  if (clamped >= 0) {
+    strip.classList.remove('neg');
+    fill.style.left = '50%';
+    fill.style.width = pct + '%';
+  } else {
+    strip.classList.add('neg');
+    fill.style.left = (50 - pct) + '%';
+    fill.style.width = pct + '%';
+  }
+  $('heurValue').textContent = ev;
+  $('moveCount').textContent = `move ${moveCount}`;
+}
+
+function setStatus(text, who = 'human', thinking = false) {
+  const dot = $('turnDot');
+  dot.classList.remove('human', 'ai');
+  dot.classList.add(who);
+  const spinner = thinking ? '<span class="thinking"></span>' : '';
+  $('statusText').innerHTML = spinner + text;
+}
+
+function showBanner(text, klass) {
+  const b = $('banner');
+  b.className = 'banner show ' + klass;
+  b.textContent = text;
+}
+function hideBanner() {
+  $('banner').className = 'banner';
+}
+
+function updateColButtonsState() {
+  const buttons = $('colButtons').children;
+  for (let c = 0; c < COLS; c++) {
+    buttons[c].disabled = !board.isValidColumn(c) || gameOver || !humanTurn;
+  }
+}
+
+// --------- Game flow ---------
+function startNewGame() {
+  board = new Board();
+  humanTurn = true;
+  gameOver = false;
+  moveCount = 0;
+  hideBanner();
+  repaintBoard();
+  updateScores();
+  updateColButtonsState();
+  setStatus('Your turn — click a column', 'human');
+  $('algoLabel').textContent = ({minimax:'minimax', alphabeta:'alpha-beta', expecti:'expectiminimax'})[algoChoice];
+  $('kLabel').textContent = depthK;
+  // Reset tree canvas
+  const wrap = $('treeCanvasWrap');
+  const oldSvg = wrap && wrap.querySelector('svg');
+  if (oldSvg) wrap.removeChild(oldSvg);
+  const em = $('treeEmpty');
+  if (em) em.style.display = '';
+  $('treeLog').innerHTML = `<span class="log-header">// new game · algo=${algoChoice} · K=${depthK}</span>\nWaiting for first move...\n`;
+  $('statNodes').textContent = '—';
+  $('statTime').textContent = '—';
+  $('statChoice').textContent = '—';
+  $('statValue').textContent = '—';
+}
+
+function playHumanCol(col) {
+  if (gameOver || !humanTurn) return;
+  if (!board.isValidColumn(col)) return;
+  board.dropPiece(col, HUMAN);
+  moveCount++;
+  repaintBoard();
+  updateScores();
+  if (board.isFull()) { endGame(); return; }
+  humanTurn = false;
+  updateColButtonsState();
+  setStatus('AI is thinking', 'ai', true);
+  // Defer to next frame so UI updates first
+  setTimeout(runAITurn, 50);
+}
+
+function sampleStochasticLanding(chosenCol) {
+  const left = chosenCol - 1, right = chosenCol + 1;
+  const lOk = board.isValidColumn(left), rOk = board.isValidColumn(right);
+  let pChosen = 0.6 + (lOk ? 0 : 0.2) + (rOk ? 0 : 0.2);
+  let pL = lOk ? 0.2 : 0;
+  const r = Math.random();
+  if (r < pL) return left;
+  if (r < pL + pChosen) return chosenCol;
+  if (rOk) return right;
+  return chosenCol;
+}
+
+function runAITurn() {
+  const agent = new AIAgent(algoChoice, depthK);
+  const chosen = agent.chooseMove(board);
+  if (chosen < 0) { endGame(); return; }
+
+  let landCol = chosen;
+  if (algoChoice === 'expecti') landCol = sampleStochasticLanding(chosen);
+  board.dropPiece(landCol, AI);
+  moveCount++;
+  repaintBoard();
+  updateScores();
+
+  // Update tree panel
+  $('statNodes').textContent = agent.nodesExpanded.toLocaleString();
+  $('statTime').textContent = agent.elapsedMs.toFixed(0) + 'ms';
+  $('statChoice').textContent = `col ${chosen}` + (chosen !== landCol ? `→${landCol}` : '');
+  $('statValue').textContent = fmtVal(agent.lastTreeRoot.value);
+
+  const heur = evaluate(board);
+  const hClass = heur > 0 ? 'log-pos' : heur < 0 ? 'log-neg' : '';
+
+  // Draw the visual tree
+  drawTree(agent.lastTreeRoot);
+
+  // Append to the text log (newest at top)
+  const logEntry = `<span class="log-header">// move ${moveCount} · ${algoChoice} · K=${depthK}</span>
+<span class="log-key">col=</span>${chosen}${chosen !== landCol ? '→'+landCol : ''}  <span class="log-key">nodes=</span>${agent.nodesExpanded.toLocaleString()}  <span class="log-key">time=</span>${agent.elapsedMs.toFixed(0)}ms  <span class="log-key">heur=</span><span class="${hClass}">${heur}</span>
+
+`;
+  $('treeLog').innerHTML = logEntry + $('treeLog').innerHTML;
+
+  if (board.isFull()) { endGame(); return; }
+  humanTurn = true;
+  updateColButtonsState();
+  setStatus('Your turn — click a column', 'human');
+}
+
+function endGame() {
+  gameOver = true;
+  updateColButtonsState();
+  const h = board.getScore(HUMAN), a = board.getScore(AI);
+  let text, cls;
+  if (a > h)      { text = `AI wins — ${a} connect-fours vs your ${h}`; cls = 'lose'; setStatus('Game over — AI wins', 'ai'); }
+  else if (h > a) { text = `You win — ${h} connect-fours vs AI's ${a}`; cls = 'win'; setStatus('Game over — you win', 'human'); }
+  else            { text = `Draw — both with ${h} connect-fours`; cls = 'draw'; setStatus('Game over — draw', 'human'); }
+  showBanner(text, cls);
+}
+
+// --------- Wire up UI ---------
+document.querySelectorAll('.algo-opt').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('.algo-opt').forEach(e => e.classList.remove('active'));
+    el.classList.add('active');
+    algoChoice = el.dataset.algo;
+  });
+});
+$('depthSlider').addEventListener('input', e => {
+  depthK = parseInt(e.target.value);
+  $('depthValue').textContent = depthK;
+  const hint = depthK <= 2 ? 'shallow · instant' :
+               depthK <= 4 ? 'moderate · ~ms response' :
+               depthK <= 5 ? 'deep · ~10–100ms' :
+                             'very deep · expect ~seconds';
+  $('depthHint').textContent = hint;
+});
+$('newGameBtn').addEventListener('click', startNewGame);
+
+// Hover highlight on board
+$('boardWrap').addEventListener('mousemove', e => {
+  if (gameOver || !humanTurn) return;
+  const rect = $('boardGrid').getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const col = Math.floor(x / (60 + 6));
+  // (Visual hover is handled via cursor + col buttons, so we keep this simple.)
+});
+
+// --------- Init ---------
+buildBoard();
+buildColButtons();
+startNewGame();
+
+// Console banner for graders
+console.log('%c Connect 4 — Adversarial Search Demo ', 'background:#f4c75e;color:#0a0e14;padding:4px 8px;font-weight:bold');
+console.log('Algorithms: Minimax · Alpha-Beta · Expectiminimax');
+console.log('Heuristic: window-potential + connect-fours + center + open-three');
+</script>
+</body>
+</html>
